@@ -1,93 +1,9 @@
-import os
-import hmac
-from io import BytesIO
-
-from aiogram import Bot, Dispatcher
-from aiogram.types import Message, Update
-from fastapi import FastAPI, Request, HTTPException
-
-from app.config import Config
-from app.ai_service import ask_ai
-from app.database import Database
-
-
-app = FastAPI()
-dp = Dispatcher()
-database = Database()
-
-
-@dp.message()
-async def handle_message(message: Message, bot: Bot):
-    if not message.from_user:
-        return
-
-    user_id = message.from_user.id
-    photo_data = None
-
-    user_text = message.text or message.caption or ""
-
-    if message.photo:
-        photo = message.photo[-1]
-        file = await bot.get_file(photo.file_id)
-
-        buffer = BytesIO()
-        await bot.download_file(file.file_path, buffer)
-        photo_data = buffer.getvalue()
-
-        if not user_text:
-            user_text = "Помоги разобраться с заданием на фотографии."
-
-    elif not user_text:
-        await message.answer(
-            "Отправь мне текст или фотографию задания."
-        )
-        return
-
-    try:
-        history = await database.get_history(user_id)
-
-        answer = await ask_ai(
-            user_text,
-            history=history,
-            photo=photo_data
-        )
-
-        saved_text = user_text
-        if photo_data:
-            saved_text += " [Пользователь отправил фотографию]"
-
-        await database.save_message(
-            user_id, "user", saved_text
-        )
-
-        await database.save_message(
-            user_id, "assistant", answer
-        )
-
-        for i in range(0, len(answer), 4000):
-            await message.answer(answer[i:i + 4000])
-
-    except Exception:
-        await message.answer(
-            "Извини, сейчас не получилось обработать запрос. "
-            "Попробуй немного позже."
-        )
-        raise
-
-
-@app.get("/")
-async def home():
-    return {"status": "Марк AI работает"}
-
-
-@app.post("/telegram-webhook")
-async def telegram_webhook(request: Request):
-    secret = request.headers.get(
+secret = request.headers.get(
         "X-Telegram-Bot-Api-Secret-Token", ""
     )
 
-    if not hmac.compare_digest(
-        secret, Config.WEBHOOK_SECRET or ""
+    if not Config.WEBHOOK_SECRET or not hmac.compare_digest(
+        secret, Config.WEBHOOK_SECRET
     ):
         raise HTTPException(status_code=403)
 
@@ -123,9 +39,10 @@ async def startup():
 
     await database.connect()
 
+    render_url = os.getenv("RENDER_EXTERNAL_URL").rstrip("/")
+
     await bot.set_webhook(
-        url=os.getenv("RENDER_EXTERNAL_URL")
-        + "/telegram-webhook",
+        url=render_url + "/telegram-webhook",
         secret_token=Config.WEBHOOK_SECRET
     )
 
