@@ -22,6 +22,12 @@ class Database:
                 )
             """)
 
+            await connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                chat_history_user_id_idx
+                ON chat_history (user_id, id)
+            """)
+
     async def save_message(self, user_id, role, content):
         async with self.pool.acquire() as connection:
             await connection.execute(
@@ -53,6 +59,13 @@ class Database:
             {"role": row["role"], "content": row["content"]}
             for row in rows
         ]
+
+    async def clear_history(self, user_id):
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                "DELETE FROM chat_history WHERE user_id = $1",
+                user_id
+            )
 
     async def close(self):
         if self.pool:
