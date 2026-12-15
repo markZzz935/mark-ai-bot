@@ -1,0 +1,5 @@
+import httpx
+
+
+async def ask_ai(text: str, history: list = None) -> str:
+    return "Пока я настраиваюсь. Скоро смогу отвечать на вопросы!"
